@@ -54,7 +54,7 @@ public class AutoBuilder
     {
         AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
 
-        string buildPath = Path.Combine(settings.buildOutputFolder, $"{settings.buildBaseName}{settings.fileBuildNumber}.aab");
+        string buildPath = Path.Combine(settings.ResolveBuildOutputFolder(), $"{settings.buildBaseName}{settings.fileBuildNumber}.aab");
         if (!File.Exists(buildPath))
         {
             Debug.LogError($"[AutoBuilder] No AAB found at: {buildPath}. Build first or check Build Output Directory.");
@@ -79,9 +79,10 @@ public class AutoBuilder
     private static void ConfigureKeystore(AutoBuilderSettings settings)
     {
         PlayerSettings.Android.useCustomKeystore = true;
-        if (!string.IsNullOrEmpty(settings.keystorePath))
+        string keystorePath = settings.ResolveKeystorePath();
+        if (!string.IsNullOrEmpty(keystorePath))
         {
-            PlayerSettings.Android.keystoreName = settings.keystorePath;
+            PlayerSettings.Android.keystoreName = keystorePath;
         }
         PlayerSettings.Android.keystorePass = settings.keystorePassword;
         PlayerSettings.Android.keyaliasName = settings.keyAlias;
@@ -93,13 +94,15 @@ public class AutoBuilder
         EditorUserBuildSettings.buildAppBundle = true;
         EditorUserBuildSettings.development = false;
 
-        if (!Directory.Exists(settings.buildOutputFolder))
+        string outputFolder = settings.ResolveBuildOutputFolder();
+
+        if (!Directory.Exists(outputFolder))
         {
-            Directory.CreateDirectory(settings.buildOutputFolder);
+            Directory.CreateDirectory(outputFolder);
         }
 
         string fileName = $"{settings.buildBaseName}{settings.fileBuildNumber}.aab";
-        string outputPath = Path.Combine(settings.buildOutputFolder, fileName);
+        string outputPath = Path.Combine(outputFolder, fileName);
 
         string[] scenes = EditorBuildSettings.scenes
             .Where(s => s.enabled)
@@ -257,7 +260,7 @@ public class AutoBuilder
         }
 
         // Pass arguments with named flags expected by upload_playstore.py
-        string arguments = $"\"{packagePath}\" --bundle \"{buildPath}\" --package \"{settings.packageName}\" --json \"{settings.serviceAccountJsonPath}\" --track \"{settings.track}\" --release-name \"{releaseTitle}\"";
+        string arguments = $"\"{packagePath}\" --bundle \"{buildPath}\" --package \"{settings.packageName}\" --json \"{settings.ResolveServiceAccountJsonPath()}\" --track \"{settings.track}\" --release-name \"{releaseTitle}\"";
 
         string venvPython = EnsurePythonEnvironment();
         if (venvPython == null) return;

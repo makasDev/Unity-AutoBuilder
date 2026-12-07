@@ -80,6 +80,35 @@ public class AutoBuilderWindow : EditorWindow
         }
     }
 
+    private static string DetectKeystorePath(string projectRoot)
+    {
+        if (!string.IsNullOrEmpty(PlayerSettings.Android.keystoreName))
+        {
+            return PlayerSettings.Android.keystoreName;
+        }
+
+        var keystoreFiles = Directory.GetFiles(projectRoot, "*.keystore", SearchOption.AllDirectories)
+            .Concat(Directory.GetFiles(projectRoot, "*.jks", SearchOption.AllDirectories))
+            .Where(f => !f.Contains("Library") && !f.Contains("Temp"))
+            .ToList();
+
+        return keystoreFiles.Count > 0
+            ? Path.GetRelativePath(projectRoot, keystoreFiles[0])
+            : "";
+    }
+
+    private static string DetectServiceAccountJsonPath(string projectRoot)
+    {
+        var jsonFiles = Directory.GetFiles(projectRoot, "*.json", SearchOption.TopDirectoryOnly)
+            .Concat(Directory.GetFiles(Path.Combine(projectRoot, "Assets"), "*.json", SearchOption.AllDirectories))
+            .Where(f => f.ToLower().Contains("service") || f.ToLower().Contains("play") || f.ToLower().Contains("account"))
+            .ToList();
+
+        return jsonFiles.Count > 0
+            ? Path.GetRelativePath(projectRoot, jsonFiles[0])
+            : "";
+    }
+
     public static void AutoDetectSettings(AutoBuilderSettings s)
     {
         string projectRoot = Directory.GetCurrentDirectory();
@@ -94,36 +123,31 @@ public class AutoBuilderWindow : EditorWindow
             s.keyAlias = PlayerSettings.Android.keyaliasName;
         }
 
-        if (string.IsNullOrEmpty(s.keystorePath))
+        // Auto-detection fills the override for the machine it runs on, so detecting
+        // on a build machine never overwrites the shared values another machine uses.
+        string detectedKeystore = DetectKeystorePath(projectRoot);
+        if (!string.IsNullOrEmpty(detectedKeystore))
         {
-            if (!string.IsNullOrEmpty(PlayerSettings.Android.keystoreName))
+            if (AutoBuilderSettings.IsWindowsEditor)
             {
-                s.keystorePath = PlayerSettings.Android.keystoreName;
+                if (string.IsNullOrEmpty(s.keystorePathWindows)) s.keystorePathWindows = detectedKeystore;
             }
             else
             {
-                var keystoreFiles = Directory.GetFiles(projectRoot, "*.keystore", SearchOption.AllDirectories)
-                    .Concat(Directory.GetFiles(projectRoot, "*.jks", SearchOption.AllDirectories))
-                    .Where(f => !f.Contains("Library") && !f.Contains("Temp"))
-                    .ToList();
-
-                if (keystoreFiles.Count > 0)
-                {
-                    s.keystorePath = Path.GetRelativePath(projectRoot, keystoreFiles[0]);
-                }
+                if (string.IsNullOrEmpty(s.keystorePathLinux)) s.keystorePathLinux = detectedKeystore;
             }
         }
 
-        if (string.IsNullOrEmpty(s.serviceAccountJsonPath))
+        string detectedJson = DetectServiceAccountJsonPath(projectRoot);
+        if (!string.IsNullOrEmpty(detectedJson))
         {
-            var jsonFiles = Directory.GetFiles(projectRoot, "*.json", SearchOption.TopDirectoryOnly)
-                .Concat(Directory.GetFiles(Path.Combine(projectRoot, "Assets"), "*.json", SearchOption.AllDirectories))
-                .Where(f => f.ToLower().Contains("service") || f.ToLower().Contains("play") || f.ToLower().Contains("account"))
-                .ToList();
-
-            if (jsonFiles.Count > 0)
+            if (AutoBuilderSettings.IsWindowsEditor)
             {
-                s.serviceAccountJsonPath = Path.GetRelativePath(projectRoot, jsonFiles[0]);
+                if (string.IsNullOrEmpty(s.serviceAccountJsonPathWindows)) s.serviceAccountJsonPathWindows = detectedJson;
+            }
+            else
+            {
+                if (string.IsNullOrEmpty(s.serviceAccountJsonPathLinux)) s.serviceAccountJsonPathLinux = detectedJson;
             }
         }
 
