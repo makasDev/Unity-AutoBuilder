@@ -1,8 +1,10 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using Debug = UnityEngine.Debug;
 
 public class AutoBuilder
 {
@@ -13,19 +15,55 @@ public class AutoBuilder
 
         if (!EnsurePasswords(settings)) return;
 
-        ConfigureKeystore(settings);
-        UpdateBuildNumbers(settings);
-        PlayerSettings.Android.bundleVersionCode = settings.playVersionCode;
+        PrepareBuild(settings);
 
-        string releaseTitle = $"Release {settings.fileBuildNumber} TEST {settings.testPatchNumber}";
+        string releaseTitle = BuildTestReleaseTitle(settings);
         Debug.Log($"[AutoBuilder] Building '{releaseTitle}' | File Name: {settings.buildBaseName}{settings.fileBuildNumber}.aab | Version Code: {settings.playVersionCode}");
 
         string outputPath = BuildAAB(settings);
         if (outputPath != null)
         {
             Debug.Log($"[AutoBuilder] AAB Build succeeded! Saved to: {outputPath}");
-            RunPythonUploadScript(settings, outputPath, releaseTitle);
+            RunPythonUploadScript(settings, outputPath, releaseTitle, settings.track);
         }
+    }
+
+    [MenuItem("Build Tools/Build & Upload to Production")]
+    public static void BuildAndUploadProduction()
+    {
+        AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
+
+        if (!EnsurePasswords(settings)) return;
+
+        string notes = ProductionReleaseNotesPrompt.ShowDialog(settings.productionReleaseNotes);
+        if (notes == null) // User cancelled
+        {
+            Debug.Log("[AutoBuilder] Production build cancelled by user.");
+            return;
+        }
+
+        settings.productionReleaseNotes = notes;
+        EditorUtility.SetDirty(settings);
+        AssetDatabase.SaveAssets();
+
+        PrepareBuild(settings);
+
+        string releaseTitle = $"Release {settings.fileBuildNumber}";
+        Debug.Log($"[AutoBuilder] Building PRODUCTION '{releaseTitle}' | File Name: {settings.buildBaseName}{settings.fileBuildNumber}.aab | Version Code: {settings.playVersionCode}");
+
+        string outputPath = BuildAAB(settings);
+        if (outputPath == null) return;
+
+        Debug.Log($"[AutoBuilder] PRODUCTION AAB Build succeeded! Saved to: {outputPath}");
+        RunPythonUploadScript(settings, outputPath, releaseTitle, "production", "draft", notes);
+
+        EditorUtility.DisplayDialog(
+            "Production Build Uploaded",
+            $"Build '{releaseTitle}' has been uploaded to the Production track as a DRAFT release.\n\n" +
+            "IMPORTANT: You must now go to Google Play Console → Testing & releases → Production → " +
+            "Edit release → Review and rollout to publish this build to users.",
+            "OK"
+        );
     }
 
     [MenuItem("Build Tools/Build Only")]
@@ -35,11 +73,9 @@ public class AutoBuilder
 
         if (!EnsurePasswords(settings)) return;
 
-        ConfigureKeystore(settings);
-        UpdateBuildNumbers(settings);
-        PlayerSettings.Android.bundleVersionCode = settings.playVersionCode;
+        PrepareBuild(settings);
 
-        string releaseTitle = $"Release {settings.fileBuildNumber} TEST {settings.testPatchNumber}";
+        string releaseTitle = BuildTestReleaseTitle(settings);
         Debug.Log($"[AutoBuilder] Building '{releaseTitle}' | File Name: {settings.buildBaseName}{settings.fileBuildNumber}.aab | Version Code: {settings.playVersionCode}");
 
         string outputPath = BuildAAB(settings);
@@ -61,8 +97,12 @@ public class AutoBuilder
             return;
         }
 
-        string releaseTitle = $"Release {settings.fileBuildNumber} TEST {settings.testPatchNumber}";
-        RunPythonUploadScript(settings, buildPath, releaseTitle);
+        RunPythonUploadScript(settings, buildPath, BuildTestReleaseTitle(settings), settings.track);
+    }
+
+    private static string BuildTestReleaseTitle(AutoBuilderSettings settings)
+    {
+        return $"Release {settings.fileBuildNumber} TEST {settings.testPatchNumber}";
     }
 
     private static bool EnsurePasswords(AutoBuilderSettings settings)
@@ -74,6 +114,13 @@ public class AutoBuilder
             return false;
         }
         return true;
+    }
+
+    private static void PrepareBuild(AutoBuilderSettings settings)
+    {
+        ConfigureKeystore(settings);
+        UpdateBuildNumbers(settings);
+        PlayerSettings.Android.bundleVersionCode = settings.playVersionCode;
     }
 
     private static void ConfigureKeystore(AutoBuilderSettings settings)
@@ -166,12 +213,18 @@ public class AutoBuilder
             requirementsPath = Path.GetFullPath("Assets/AutoBuilder/Scripts~/requirements.txt");
         }
 
-        // Create the venv if it doesn't exist yet
-        if (!Directory.Exists(venvDir))
+        // Create the venv if it doesn't exist yet (or is incomplete)
+        if (!File.Exists(venvPython))
         {
+            if (Directory.Exists(venvDir))
+            {
+                try { Directory.Delete(venvDir, true); }
+                catch (Exception e) { Debug.LogError($"[AutoBuilder] Failed to reset venv: {e.Message}"); return null; }
+            }
+
             Debug.Log($"[AutoBuilder] Creating Python virtual environment at: {venvDir}");
-            string systemPython = Application.platform == RuntimePlatform.LinuxEditor ? "python3" : "python";
-            var createInfo = new System.Diagnostics.ProcessStartInfo
+            string systemPython = Application.platform == RuntimePlatform.WindowsEditor ? "python" : "python3";
+            var createInfo = new ProcessStartInfo
             {
                 FileName = systemPython,
                 Arguments = $"-m venv \"{venvDir}\"",
@@ -182,19 +235,13 @@ public class AutoBuilder
                 CreateNoWindow = true,
 #endif
             };
-            using (var process = System.Diagnostics.Process.Start(createInfo))
-            {
-                string output = process.StandardOutput.ReadToEnd();
-                string errors = process.StandardError.ReadToEnd();
-                process.WaitForExit();
 
-                if (process.ExitCode != 0)
-                {
-                    Debug.LogError($"[AutoBuilder] Failed to create venv: {errors}");
-                    return null;
-                }
-                if (!string.IsNullOrEmpty(output)) Debug.Log($"[AutoBuilder]: {output}");
+            if (!TryRunProcess(createInfo, out string output, out string errors))
+            {
+                Debug.LogError($"[AutoBuilder] Failed to create venv: {errors}");
+                return null;
             }
+            if (!string.IsNullOrEmpty(output)) Debug.Log($"[AutoBuilder]: {output}");
         }
 
         // Install dependencies once (marker file avoids reinstalling every build)
@@ -207,7 +254,7 @@ public class AutoBuilder
             }
 
             Debug.Log("[AutoBuilder] Installing Python dependencies into venv...");
-            var installInfo = new System.Diagnostics.ProcessStartInfo
+            var installInfo = new ProcessStartInfo
             {
                 FileName = venvPython,
                 Arguments = $"-m pip install -r \"{requirementsPath}\"",
@@ -218,19 +265,13 @@ public class AutoBuilder
                 CreateNoWindow = true,
 #endif
             };
-            using (var process = System.Diagnostics.Process.Start(installInfo))
-            {
-                string output = process.StandardOutput.ReadToEnd();
-                string errors = process.StandardError.ReadToEnd();
-                process.WaitForExit();
 
-                if (process.ExitCode != 0)
-                {
-                    Debug.LogError($"[AutoBuilder] Failed to install dependencies: {errors}");
-                    return null;
-                }
-                if (!string.IsNullOrEmpty(output)) Debug.Log($"[AutoBuilder]: {output}");
+            if (!TryRunProcess(installInfo, out string output, out string errors))
+            {
+                Debug.LogError($"[AutoBuilder] Failed to install dependencies: {errors}");
+                return null;
             }
+            if (!string.IsNullOrEmpty(output)) Debug.Log($"[AutoBuilder]: {output}");
 
             try
             {
@@ -242,7 +283,32 @@ public class AutoBuilder
         return venvPython;
     }
 
-    private static void RunPythonUploadScript(AutoBuilderSettings settings, string buildPath, string releaseTitle)
+    private static bool TryRunProcess(ProcessStartInfo startInfo, out string output, out string errors)
+    {
+        output = "";
+        errors = "";
+
+        try
+        {
+            using (var process = new Process { StartInfo = startInfo })
+            {
+                process.Start();
+                var outputTask = process.StandardOutput.ReadToEndAsync();
+                var errorsTask = process.StandardError.ReadToEndAsync();
+                process.WaitForExit();
+                output = outputTask.GetAwaiter().GetResult();
+                errors = errorsTask.GetAwaiter().GetResult();
+                return process.ExitCode == 0;
+            }
+        }
+        catch (Exception e)
+        {
+            errors = e.Message;
+            return false;
+        }
+    }
+
+    private static void RunPythonUploadScript(AutoBuilderSettings settings, string buildPath, string releaseTitle, string track, string status = "completed", string releaseNotes = null)
     {
         // Resolve package path dynamically for UPM install
         string packagePath = Path.GetFullPath("Packages/com.makasdev.autobuilder/Scripts~/upload_playstore.py");
@@ -260,12 +326,16 @@ public class AutoBuilder
         }
 
         // Pass arguments with named flags expected by upload_playstore.py
-        string arguments = $"\"{packagePath}\" --bundle \"{buildPath}\" --package \"{settings.packageName}\" --json \"{settings.ResolveServiceAccountJsonPath()}\" --track \"{settings.track}\" --release-name \"{releaseTitle}\"";
+        string arguments = $"\"{packagePath}\" --bundle \"{buildPath}\" --package \"{settings.packageName}\" --json \"{settings.ResolveServiceAccountJsonPath()}\" --track \"{track}\" --release-name \"{releaseTitle}\" --status \"{status}\"";
+        if (!string.IsNullOrEmpty(releaseNotes))
+        {
+            arguments += $" --notes \"{releaseNotes.Replace("\"", "\\\"")}\"";
+        }
 
         string venvPython = EnsurePythonEnvironment();
         if (venvPython == null) return;
 
-        System.Diagnostics.ProcessStartInfo startInfo = new System.Diagnostics.ProcessStartInfo
+        ProcessStartInfo startInfo = new ProcessStartInfo
         {
             FileName = venvPython,
             Arguments = arguments,
@@ -278,14 +348,63 @@ public class AutoBuilder
         startInfo.CreateNoWindow = true;
 #endif
 
-        using (System.Diagnostics.Process process = System.Diagnostics.Process.Start(startInfo))
+        if (TryRunProcess(startInfo, out string output, out string errors))
         {
-            string output = process.StandardOutput.ReadToEnd();
-            string errors = process.StandardError.ReadToEnd();
-            process.WaitForExit();
-
             if (!string.IsNullOrEmpty(output)) Debug.Log($"[AutoBuilder Upload]: {output}");
-            if (!string.IsNullOrEmpty(errors)) Debug.LogError($"[AutoBuilder Upload Error]: {errors}");
         }
+        else
+        {
+            Debug.LogError($"[AutoBuilder Upload Error]: {errors}");
+        }
+    }
+}
+
+/// <summary>
+/// Simple EditorWindow for prompting release notes input for production builds.
+/// Returns the entered text, or null if user cancelled.
+/// </summary>
+public class ProductionReleaseNotesPrompt : EditorWindow
+{
+    private string notes;
+    private string result;
+    private static ProductionReleaseNotesPrompt instance;
+
+    public static string ShowDialog(string defaultNotes = "")
+    {
+        instance = GetWindow<ProductionReleaseNotesPrompt>(true, "Production Release Notes", true);
+        instance.minSize = new Vector2(400, 200);
+        instance.notes = defaultNotes;
+        instance.result = null;
+        instance.ShowModal();
+
+        // ShowModal is synchronous in Unity Editor - it blocks until window closes
+        return instance.result;
+    }
+
+    private void OnGUI()
+    {
+        GUILayout.Label("Enter release notes for this production build:", EditorStyles.boldLabel);
+        EditorGUILayout.Space(10);
+
+        notes = EditorGUILayout.TextArea(notes, GUILayout.Height(100), GUILayout.ExpandWidth(true));
+
+        EditorGUILayout.Space(15);
+
+        GUILayout.BeginHorizontal();
+        GUILayout.FlexibleSpace();
+
+        if (GUILayout.Button("OK", GUILayout.Width(80), GUILayout.Height(30)))
+        {
+            result = notes;
+            Close();
+        }
+
+        if (GUILayout.Button("Cancel", GUILayout.Width(80), GUILayout.Height(30)))
+        {
+            result = null;
+            Close();
+        }
+
+        GUILayout.EndHorizontal();
     }
 }

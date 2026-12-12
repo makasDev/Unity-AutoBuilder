@@ -9,6 +9,11 @@
 *.lnk
 *.lnk.meta
 
+# Python cache and the uploader's auto-provisioned virtual environment
+__pycache__/
+*.pyc
+.autobuilder_venv/
+
 .utmp/
 /[Ll]ibrary/
 /[Tt]emp/

@@ -7,11 +7,14 @@ A modular Unity Editor tool that automates building Android App Bundles (`.aab`)
 ## Features
 
 * **One-Click Build & Upload:** Generates signed `.aab` builds and uploads them directly to Google Play Internal Testing (or other tracks) with a single click.
+* **Production Build Support:** Build and upload directly to the Production track with custom release notes, draft release creation, and guided review workflow.
+* **Build / Upload Separately:** Run **Build Only** or **Upload Only** when you want to inspect the bundle before it reaches Google Play.
 * **Smart Versioning:**
   * Auto-increments local build file numbers (e.g., `AppReleaseX.aab`) on new calendar days while overwriting same-day iteration builds.
   * Continuously increments Google Play `bundleVersionCode` on every build execution to comply with API release requirements.
 * **Auto-Discovery Engine:** Scans your Unity project directory to automatically detect keystores, JSON service keys, package names, and product titles.
-* **Inspector-Friendly Setup:** Easily configure keystore passwords, target tracks, and build output directories inside a custom Editor window.
+* **Per-Machine Path Overrides:** Keep one shared settings asset and point Windows and Linux/macOS machines at their own keystore, service-account JSON, and output folder paths.
+* **Automatic Python Environment:** Creates a project-local `.autobuilder_venv` and installs the uploader dependencies on the first upload.
 * **UPM Ready:** Clean package architecture designed for direct installation via Unity Package Manager.
 
 ---
@@ -22,19 +25,15 @@ Before using this tool, ensure you have installed the following on your developm
 
 1. **Unity 6+** (with Android Build Support installed).
 2. **Python 3.8+** installed and added to system `PATH`.
-3. Required Python dependencies. Open Terminal / Command Prompt and run:
+3. Android keystore and a Google Play service-account JSON file (see the setup section below).
+
+The first upload creates `.autobuilder_venv` in your project root and installs the required Python packages automatically. To install them manually instead, run:
 
 ```bash
 pip install google-api-python-client google-auth-httplib2 google-auth-oauthlib
 ```
 
 On Linux/macOS, use `pip3` (and `python3`) instead of `pip`/`python`.
-
-or with
-
-```bash
-pip install -r "Scripts~\requirements.txt"
-```
 
 ## Installation
 
@@ -69,6 +68,7 @@ To allow automated builds to upload to your Google Play Console account, you nee
    * Click **Invite new users** and paste the Service Account email address (e.g., `your-account@project.iam.gserviceaccount.com`).
    * Under **App permissions**, assign your game.
    * Grant rights to **Release to testing tracks** and **Manage testing tracks**.
+   * **For production builds:** Also grant **Release to production** and **Manage production releases**.
    * Click **Invite user**.
 
 
@@ -85,11 +85,14 @@ To allow automated builds to upload to your Google Play Console account, you nee
 
 
 4. Verify your target track (default: `internal`) and output folder.
-5. Click **Save Settings**. The window will automatically close upon saving.
+5. Optional: set **productionReleaseNotes** and any per-machine path overrides so the same settings asset works on multiple build machines.
+6. Click **Save Settings**. The window will automatically close upon saving.
 
 ---
 
 ## Usage
+
+### Test Builds (Internal Testing / Other Tracks)
 
 1. Open your project in Unity.
 2. Go to **Build Tools** $\rightarrow$ **Build & Upload to Play Store**.
@@ -97,6 +100,22 @@ To allow automated builds to upload to your Google Play Console account, you nee
 * Configure keystore credentials and update build numbers.
 * Compile the `.aab` bundle to your designated output folder.
 * Execute the background Python uploader to deploy your build directly to Google Play.
+
+Use **Build Tools** $\rightarrow$ **Build Only** to produce the `.aab` without uploading, or **Upload Only** to upload the most recent bundle for the current build number.
+
+### Production Builds
+
+1. Open your project in Unity.
+2. Go to **Build Tools** $\rightarrow$ **Build & Upload to Production**.
+3. A dialog will prompt for **Release Notes** (pre-filled with your last used notes).
+4. Click **OK** to proceed or **Cancel** to abort.
+5. AutoBuilder will:
+* Configure keystore credentials and update build numbers (shared counter with test builds).
+* Build the signed `.aab` with release name format: `Release {buildNumber}`.
+* Upload to the **Production** track as a **DRAFT** release with the release notes you entered.
+6. **Important:** A reminder dialog will appear. You **must** go to Google Play Console $\rightarrow$ **Testing & releases** $\rightarrow$ **Production** $\rightarrow$ **Edit release** $\rightarrow$ **Review and rollout** to publish the build to users.
+
+> **Note:** The service account must have **Release to production** and **Manage production releases** permissions in Google Play Console for this to work.
 
 ---
 

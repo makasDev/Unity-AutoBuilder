@@ -38,6 +38,10 @@ public class AutoBuilderSettings : ScriptableObject
     public int playVersionCode = 0;
     public string lastBuildDate = "";
 
+    [Header("Production Build")]
+    [Tooltip("Prefilled release notes for the next production build. Also uploaded to Google Play with the draft release.")]
+    public string productionReleaseNotes = "";
+
     /// <summary>True when the Editor is running on Windows.</summary>
     public static bool IsWindowsEditor
     {
