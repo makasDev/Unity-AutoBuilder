@@ -1,6 +1,12 @@
-# Unity-AutoBuilder
+<h1 align="center">Unity-AutoBuilder</h1>
 
-A modular Unity Editor tool that automates building Android App Bundles (`.aab`), tracking daily incremental build numbers, syncing Google Play `versionCode` metrics, and automatically uploading builds directly to Google Play Console tracks via the Google Play Developer API.
+<p align="center">
+  <img src="icon.png" alt="Unity-AutoBuilder Icon" width="128" height="128">
+</p>
+
+<p align="center">
+  A modular Unity Editor tool that automates building Android App Bundles (`.aab`), tracking daily incremental build numbers, syncing Google Play `versionCode` metrics, and automatically uploading builds directly to Google Play Console tracks via the Google Play Developer API.
+</p>
 
 ---
 
