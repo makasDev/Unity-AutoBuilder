@@ -102,24 +102,36 @@ public class AutoBuilder
 
     // --- Development builds (makasdev/ideas#254) ------------------------------
     //
-    // The same three actions as the release items above, but every build is a
-    // Unity development build (BuildOptions.Development): debuggable, with
-    // DEVELOPMENT_BUILD defined — so device logging stays on (PerformanceManager
-    // only mutes it in release builds) and AnalyticsManager validates event
-    // names — and without R8 minification.
+    // Development builds (BuildOptions.Development) are diagnostic builds:
+    // debuggable, DEVELOPMENT_BUILD defined — device logging stays on
+    // (PerformanceManager only mutes it in release builds) — AnalyticsManager
+    // validates event names, and no R8 minification.
     //
-    // Dev bundles are named {base}{fileBuildNumber}Dev.aab so they never
-    // overwrite the release bundle of the same build number, and uploaded dev
-    // builds carry a "DEV" suffix in the Play release name so testers can tell
-    // them apart on the track.
+    // There is deliberately NO Play upload for development builds: Google Play
+    // rejects debuggable binaries on every track with
+    // `403 "APK is marked as debuggable."` — verified 2026-12-20 on the first
+    // real run of the old "Build & Upload Development to Play Store" item
+    // (PickUP106Dev.aab, versionCode 286). Dev artifacts are therefore signed
+    // APKs meant for devices directly:
     //
-    // Version codes: every dev build attempt increments playVersionCode exactly
-    // like a release build, so Upload Development Only never re-uploads a code
-    // Play has already seen. Upload dev builds to testing tracks only — the
-    // production item stays release-only on purpose.
+    //   Build & Run Development — build the dev APK, adb-install it on every
+    //                            connected device and launch it (the Unity
+    //                            "Build And Run" behaviour, done explicitly so
+    //                            every step is logged).
+    //   Build Development Only  — build the dev APK, install nothing.
+    //
+    // Dev APKs are named {base}{fileBuildNumber}Dev.apk so they never overwrite
+    // a release artifact. They are signed with the same upload keystore as
+    // release builds, so `adb install -r` upgrades a Play-installed build in
+    // place (app data preserved); on a signature mismatch the installer
+    // uninstalls and reinstalls (app data lost — expected for diagnostics).
+    //
+    // Version codes: every dev build attempt increments playVersionCode like a
+    // release build. Nothing is uploaded, so the code only matters for the
+    // on-device install (it must not be lower than the installed build's).
 
-    [MenuItem("Build Tools/Build & Upload Development to Play Store")]
-    public static void BuildAndUploadDevelopment()
+    [MenuItem("Build Tools/Build & Run Development")]
+    public static void BuildAndRunDevelopment()
     {
         AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
 
@@ -127,15 +139,13 @@ public class AutoBuilder
 
         PrepareBuild(settings);
 
-        string releaseTitle = BuildTestReleaseTitle(settings) + " DEV";
-        Debug.Log($"[AutoBuilder] Building DEVELOPMENT '{releaseTitle}' | File Name: {settings.buildBaseName}{settings.fileBuildNumber}Dev.aab | Version Code: {settings.playVersionCode}");
+        Debug.Log($"[AutoBuilder] Building DEVELOPMENT APK | File Name: {settings.buildBaseName}{settings.fileBuildNumber}Dev.apk | Version Code: {settings.playVersionCode}");
 
-        string outputPath = BuildAAB(settings, development: true);
-        if (outputPath != null)
-        {
-            Debug.Log($"[AutoBuilder] Development AAB Build succeeded! Saved to: {outputPath}");
-            RunPythonUploadScript(settings, outputPath, releaseTitle, settings.track);
-        }
+        string outputPath = BuildAPK(settings);
+        if (outputPath == null) return;
+
+        Debug.Log($"[AutoBuilder] Development APK Build succeeded! Saved to: {outputPath}");
+        InstallAndRunApk(settings, outputPath);
     }
 
     [MenuItem("Build Tools/Build Development Only")]
@@ -147,29 +157,13 @@ public class AutoBuilder
 
         PrepareBuild(settings);
 
-        string releaseTitle = BuildTestReleaseTitle(settings) + " DEV";
-        Debug.Log($"[AutoBuilder] Building DEVELOPMENT '{releaseTitle}' | File Name: {settings.buildBaseName}{settings.fileBuildNumber}Dev.aab | Version Code: {settings.playVersionCode}");
+        Debug.Log($"[AutoBuilder] Building DEVELOPMENT APK | File Name: {settings.buildBaseName}{settings.fileBuildNumber}Dev.apk | Version Code: {settings.playVersionCode}");
 
-        string outputPath = BuildAAB(settings, development: true);
+        string outputPath = BuildAPK(settings);
         if (outputPath != null)
         {
-            Debug.Log($"[AutoBuilder] Development Build succeeded! Saved to: {outputPath}");
+            Debug.Log($"[AutoBuilder] Development Build succeeded! Saved to: {outputPath} — not installed (use Build & Run Development to install)");
         }
-    }
-
-    [MenuItem("Build Tools/Upload Development Only")]
-    public static void UploadDevelopmentOnly()
-    {
-        AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
-
-        string buildPath = Path.Combine(settings.ResolveBuildOutputFolder(), $"{settings.buildBaseName}{settings.fileBuildNumber}Dev.aab");
-        if (!File.Exists(buildPath))
-        {
-            Debug.LogError($"[AutoBuilder] No development AAB found at: {buildPath}. Build one first (Build Tools/Build Development Only) or check Build Output Directory.");
-            return;
-        }
-
-        RunPythonUploadScript(settings, buildPath, BuildTestReleaseTitle(settings) + " DEV", settings.track);
     }
 
     private static string BuildTestReleaseTitle(AutoBuilderSettings settings)
@@ -210,7 +204,7 @@ public class AutoBuilder
 
     private static string BuildAAB(AutoBuilderSettings settings)
     {
-        return BuildAAB(settings, development: false);
+        return BuildPackage(settings, development: false, apk: false);
     }
 
     /// <summary>
@@ -218,11 +212,28 @@ public class AutoBuilder
     /// a Unity development build (BuildOptions.Development): debuggable, with
     /// DEVELOPMENT_BUILD defined and no R8 minification. The dev bundle carries
     /// a "Dev" suffix in the file name so it never overwrites the release
-    /// bundle of the same build number.
+    /// bundle of the same build number. Kept for compatibility — the dev menu
+    /// items now build APKs (Play refuses debuggable uploads), so nothing in
+    /// this package produces a dev .aab any more.
     /// </summary>
     private static string BuildAAB(AutoBuilderSettings settings, bool development)
     {
-        EditorUserBuildSettings.buildAppBundle = true;
+        return BuildPackage(settings, development, apk: false);
+    }
+
+    /// <summary>
+    /// Builds the signed development APK — the installable dev artifact. Play
+    /// rejects debuggable uploads, so dev builds are installed on devices via
+    /// adb instead (see <see cref="InstallAndRunApk"/>).
+    /// </summary>
+    private static string BuildAPK(AutoBuilderSettings settings)
+    {
+        return BuildPackage(settings, development: true, apk: true);
+    }
+
+    private static string BuildPackage(AutoBuilderSettings settings, bool development, bool apk)
+    {
+        EditorUserBuildSettings.buildAppBundle = !apk;
         EditorUserBuildSettings.development = development;
 
         string outputFolder = settings.ResolveBuildOutputFolder();
@@ -232,8 +243,9 @@ public class AutoBuilder
             Directory.CreateDirectory(outputFolder);
         }
 
+        string ext = apk ? ".apk" : ".aab";
         string fileName = development
-            ? $"{settings.buildBaseName}{settings.fileBuildNumber}Dev.aab"
+            ? $"{settings.buildBaseName}{settings.fileBuildNumber}Dev{ext}"
             : $"{settings.buildBaseName}{settings.fileBuildNumber}.aab";
         string outputPath = Path.Combine(outputFolder, fileName);
 
@@ -256,6 +268,126 @@ public class AutoBuilder
             return outputPath;
         }
         Debug.LogError($"[AutoBuilder] Build failed with result: {report.summary.result}");
+        return null;
+    }
+
+    // --- adb install / run (development builds) --------------------------------
+
+    /// <summary>
+    /// adb-install the built dev APK on every connected device and launch it —
+    /// the "Build And Run" behaviour, done explicitly so every step is logged.
+    /// Handles Unity's split-APK output ({base}{num}Dev*.apk) via
+    /// install-multiple, and a signature mismatch against a Play-installed
+    /// build with an uninstall + reinstall (app data lost — expected for a
+    /// diagnostic build).
+    /// </summary>
+    private static void InstallAndRunApk(AutoBuilderSettings settings, string apkPath)
+    {
+        string adb = ResolveAdb();
+        if (adb == null)
+        {
+            Debug.LogError($"[AutoBuilder] adb not found (PATH, then %LOCALAPPDATA%\\Android\\Sdk\\platform-tools). The APK was built at: {apkPath} — install it manually or fix the SDK path.");
+            return;
+        }
+
+        string folder = Path.GetDirectoryName(apkPath) ?? ".";
+        string prefix = Path.GetFileNameWithoutExtension(apkPath);
+        string[] apks = Directory.GetFiles(folder, prefix + "*.apk");
+        if (apks.Length == 0) apks = new[] { apkPath };
+
+        string devicesOut;
+        string devicesErr;
+        TryRunProcess(NewAdbPsi(adb, "devices"), out devicesOut, out devicesErr);
+
+        var devices = new System.Collections.Generic.List<string>();
+        foreach (string raw in (devicesOut ?? "").Split('\n'))
+        {
+            string[] parts = raw.Trim().Split('\t');
+            if (parts.Length == 2 && parts[1] == "device" && parts[0].Length > 0)
+                devices.Add(parts[0]);
+        }
+
+        if (devices.Count == 0)
+        {
+            Debug.LogError($"[AutoBuilder] No connected Android devices (adb devices: {devicesOut} {devicesErr}). The APK was built at: {apkPath}");
+            return;
+        }
+
+        bool anyInstalled = false;
+        foreach (string serial in devices)
+        {
+            string installArgs = apks.Length > 1
+                ? $"-s {serial} install-multiple -r -g {string.Join(" ", apks.Select(a => "\"" + a + "\""))}"
+                : $"-s {serial} install -r -g \"{apks[0]}\"";
+
+            Debug.Log($"[AutoBuilder] [{serial}] Installing {apks.Length} apk(s)...");
+            string result;
+            string errors;
+            TryRunProcess(NewAdbPsi(adb, installArgs), out result, out errors);
+            string combined = result + " " + errors;
+
+            if (combined.Contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE") || combined.Contains("signatures do not match"))
+            {
+                Debug.LogWarning($"[AutoBuilder] [{serial}] Signature mismatch with the installed build — uninstalling and reinstalling (app data will be lost).");
+                TryRunProcess(NewAdbPsi(adb, $"-s {serial} uninstall {settings.packageName}"), out result, out errors);
+                TryRunProcess(NewAdbPsi(adb, installArgs), out result, out errors);
+                combined = result + " " + errors;
+            }
+
+            if (combined.Contains("Success"))
+            {
+                anyInstalled = true;
+                Debug.Log($"[AutoBuilder] [{serial}] Installed. Launching {settings.packageName}...");
+                string launch;
+                string launchErr;
+                TryRunProcess(NewAdbPsi(adb, $"-s {serial} shell monkey -p {settings.packageName} -c android.intent.category.LAUNCHER 1"), out launch, out launchErr);
+                Debug.Log($"[AutoBuilder] [{serial}] Launch: {(launch + " " + launchErr).Trim()}");
+            }
+            else
+            {
+                Debug.LogError($"[AutoBuilder] [{serial}] Install failed: {combined}");
+            }
+        }
+
+        if (!anyInstalled)
+            Debug.LogError($"[AutoBuilder] Development APK was built but not installed on any device. APK: {apkPath}");
+        else
+            Debug.Log("[AutoBuilder] Development build installed and launched — device logging is ON in this build (DEVELOPMENT_BUILD).");
+    }
+
+    private static ProcessStartInfo NewAdbPsi(string adb, string args)
+    {
+        return new ProcessStartInfo
+        {
+            FileName = adb,
+            Arguments = args,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+    }
+
+    /// <summary>
+    /// adb from PATH first (the common case on the dev machines), then the
+    /// default Android SDK location. Null when neither exists.
+    /// </summary>
+    private static string ResolveAdb()
+    {
+        string[] candidates =
+        {
+            "adb",
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Android\Sdk\platform-tools\adb.exe"),
+        };
+
+        foreach (string candidate in candidates)
+        {
+            string output;
+            string errors;
+            if (TryRunProcess(NewAdbPsi(candidate, "version"), out output, out errors)
+                && output.Contains("Android Debug Bridge"))
+                return candidate;
+        }
         return null;
     }
 

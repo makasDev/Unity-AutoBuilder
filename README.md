@@ -112,18 +112,19 @@ Use **Build Tools** $\rightarrow$ **Build Only** to produce the `.aab` without u
 
 ### Development Builds
 
-Three menu items mirror the test-build items, but every build is a Unity **Development Build** (`BuildOptions.Development`): debuggable, `DEVELOPMENT_BUILD` defined — so device logging stays on and analytics event names are validated — and without R8 minification.
+Two menu items produce Unity **Development Builds** (`BuildOptions.Development`): debuggable, `DEVELOPMENT_BUILD` defined — so device logging stays on and analytics event names are validated — and without R8 minification.
 
-| Menu item | Builds | Uploads to Play |
+| Menu item | Builds | Installs on devices |
 |---|---|---|
-| `Build & Upload Development to Play Store` | yes (development) | yes (configured track) |
-| `Build Development Only` | yes (development) | no |
-| `Upload Development Only` | no (uploads the dev `.aab` for the current build number) | yes |
+| `Build & Run Development` | yes (development APK) | yes — adb-install on every connected device and launch |
+| `Build Development Only` | yes (development APK) | no |
 
-- Dev bundles are named `{buildBaseName}{fileBuildNumber}Dev.aab`, so they never overwrite the release bundle of the same build number.
-- Uploaded dev builds get a `DEV` suffix in the Play release name (`Release 106 TEST 2 DEV`) so testers can tell them apart on the track.
-- Every dev build attempt increments `playVersionCode` exactly like a release build, so `Upload Development Only` never re-uploads a code Play has already seen.
-- Upload dev builds to testing tracks only; the Production item stays release-only on purpose.
+There is **no Play upload** for development builds: Google Play rejects debuggable binaries on every track (`403 "APK is marked as debuggable."` — verified 2026-12-20). Dev builds are diagnostic artifacts for devices directly, so they are signed **APKs**, not `.aab`s.
+
+- Dev APKs are named `{buildBaseName}{fileBuildNumber}Dev.apk`, so they never overwrite a release artifact of the same build number.
+- They are signed with the same upload keystore as release builds, so `adb install -r` upgrades a Play-installed build in place (app data preserved); on a signature mismatch the installer uninstalls and reinstalls (app data lost — expected for diagnostics).
+- Every dev build attempt increments `playVersionCode` exactly like a release build; nothing is uploaded, so the code only matters for the on-device install.
+- `adb` is resolved from PATH first, then `%LOCALAPPDATA%\Android\Sdk\platform-tools`.
 - A development build leaves Unity's **Development Build** checkbox checked (the release menu items check it back off) — it is shared Editor state, not per-menu-item state.
 
 ### Production Builds
