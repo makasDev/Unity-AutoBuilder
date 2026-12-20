@@ -100,6 +100,78 @@ public class AutoBuilder
         RunPythonUploadScript(settings, buildPath, BuildTestReleaseTitle(settings), settings.track);
     }
 
+    // --- Development builds (makasdev/ideas#254) ------------------------------
+    //
+    // The same three actions as the release items above, but every build is a
+    // Unity development build (BuildOptions.Development): debuggable, with
+    // DEVELOPMENT_BUILD defined — so device logging stays on (PerformanceManager
+    // only mutes it in release builds) and AnalyticsManager validates event
+    // names — and without R8 minification.
+    //
+    // Dev bundles are named {base}{fileBuildNumber}Dev.aab so they never
+    // overwrite the release bundle of the same build number, and uploaded dev
+    // builds carry a "DEV" suffix in the Play release name so testers can tell
+    // them apart on the track.
+    //
+    // Version codes: every dev build attempt increments playVersionCode exactly
+    // like a release build, so Upload Development Only never re-uploads a code
+    // Play has already seen. Upload dev builds to testing tracks only — the
+    // production item stays release-only on purpose.
+
+    [MenuItem("Build Tools/Build & Upload Development to Play Store")]
+    public static void BuildAndUploadDevelopment()
+    {
+        AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
+
+        if (!EnsurePasswords(settings)) return;
+
+        PrepareBuild(settings);
+
+        string releaseTitle = BuildTestReleaseTitle(settings) + " DEV";
+        Debug.Log($"[AutoBuilder] Building DEVELOPMENT '{releaseTitle}' | File Name: {settings.buildBaseName}{settings.fileBuildNumber}Dev.aab | Version Code: {settings.playVersionCode}");
+
+        string outputPath = BuildAAB(settings, development: true);
+        if (outputPath != null)
+        {
+            Debug.Log($"[AutoBuilder] Development AAB Build succeeded! Saved to: {outputPath}");
+            RunPythonUploadScript(settings, outputPath, releaseTitle, settings.track);
+        }
+    }
+
+    [MenuItem("Build Tools/Build Development Only")]
+    public static void BuildDevelopmentOnly()
+    {
+        AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
+
+        if (!EnsurePasswords(settings)) return;
+
+        PrepareBuild(settings);
+
+        string releaseTitle = BuildTestReleaseTitle(settings) + " DEV";
+        Debug.Log($"[AutoBuilder] Building DEVELOPMENT '{releaseTitle}' | File Name: {settings.buildBaseName}{settings.fileBuildNumber}Dev.aab | Version Code: {settings.playVersionCode}");
+
+        string outputPath = BuildAAB(settings, development: true);
+        if (outputPath != null)
+        {
+            Debug.Log($"[AutoBuilder] Development Build succeeded! Saved to: {outputPath}");
+        }
+    }
+
+    [MenuItem("Build Tools/Upload Development Only")]
+    public static void UploadDevelopmentOnly()
+    {
+        AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
+
+        string buildPath = Path.Combine(settings.ResolveBuildOutputFolder(), $"{settings.buildBaseName}{settings.fileBuildNumber}Dev.aab");
+        if (!File.Exists(buildPath))
+        {
+            Debug.LogError($"[AutoBuilder] No development AAB found at: {buildPath}. Build one first (Build Tools/Build Development Only) or check Build Output Directory.");
+            return;
+        }
+
+        RunPythonUploadScript(settings, buildPath, BuildTestReleaseTitle(settings) + " DEV", settings.track);
+    }
+
     private static string BuildTestReleaseTitle(AutoBuilderSettings settings)
     {
         return $"Release {settings.fileBuildNumber} TEST {settings.testPatchNumber}";
@@ -138,8 +210,20 @@ public class AutoBuilder
 
     private static string BuildAAB(AutoBuilderSettings settings)
     {
+        return BuildAAB(settings, development: false);
+    }
+
+    /// <summary>
+    /// Builds the signed .aab. With <paramref name="development"/> true this is
+    /// a Unity development build (BuildOptions.Development): debuggable, with
+    /// DEVELOPMENT_BUILD defined and no R8 minification. The dev bundle carries
+    /// a "Dev" suffix in the file name so it never overwrites the release
+    /// bundle of the same build number.
+    /// </summary>
+    private static string BuildAAB(AutoBuilderSettings settings, bool development)
+    {
         EditorUserBuildSettings.buildAppBundle = true;
-        EditorUserBuildSettings.development = false;
+        EditorUserBuildSettings.development = development;
 
         string outputFolder = settings.ResolveBuildOutputFolder();
 
@@ -148,7 +232,9 @@ public class AutoBuilder
             Directory.CreateDirectory(outputFolder);
         }
 
-        string fileName = $"{settings.buildBaseName}{settings.fileBuildNumber}.aab";
+        string fileName = development
+            ? $"{settings.buildBaseName}{settings.fileBuildNumber}Dev.aab"
+            : $"{settings.buildBaseName}{settings.fileBuildNumber}.aab";
         string outputPath = Path.Combine(outputFolder, fileName);
 
         string[] scenes = EditorBuildSettings.scenes
@@ -162,7 +248,8 @@ public class AutoBuilder
             return null;
         }
 
-        UnityEditor.Build.Reporting.BuildReport report = BuildPipeline.BuildPlayer(scenes, outputPath, BuildTarget.Android, BuildOptions.None);
+        BuildOptions options = development ? BuildOptions.Development : BuildOptions.None;
+        UnityEditor.Build.Reporting.BuildReport report = BuildPipeline.BuildPlayer(scenes, outputPath, BuildTarget.Android, options);
 
         if (report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded)
         {

@@ -15,6 +15,7 @@
 * **One-Click Build & Upload:** Generates signed `.aab` builds and uploads them directly to Google Play Internal Testing (or other tracks) with a single click.
 * **Production Build Support:** Build and upload directly to the Production track with custom release notes, draft release creation, and guided review workflow.
 * **Build / Upload Separately:** Run **Build Only** or **Upload Only** when you want to inspect the bundle before it reaches Google Play.
+* **Development Builds:** Dedicated menu items that produce a Unity development build — debuggable, `DEVELOPMENT_BUILD` defined (device logging stays on), no R8 minification — as build-only, build-and-upload, or upload-only, with `Dev` file names and `DEV` release names so they never collide with release builds.
 * **Smart Versioning:**
   * Auto-increments local build file numbers (e.g., `AppReleaseX.aab`) on new calendar days while overwriting same-day iteration builds.
   * Continuously increments Google Play `bundleVersionCode` on every build execution to comply with API release requirements.
@@ -108,6 +109,22 @@ To allow automated builds to upload to your Google Play Console account, you nee
 * Execute the background Python uploader to deploy your build directly to Google Play.
 
 Use **Build Tools** $\rightarrow$ **Build Only** to produce the `.aab` without uploading, or **Upload Only** to upload the most recent bundle for the current build number.
+
+### Development Builds
+
+Three menu items mirror the test-build items, but every build is a Unity **Development Build** (`BuildOptions.Development`): debuggable, `DEVELOPMENT_BUILD` defined — so device logging stays on and analytics event names are validated — and without R8 minification.
+
+| Menu item | Builds | Uploads to Play |
+|---|---|---|
+| `Build & Upload Development to Play Store` | yes (development) | yes (configured track) |
+| `Build Development Only` | yes (development) | no |
+| `Upload Development Only` | no (uploads the dev `.aab` for the current build number) | yes |
+
+- Dev bundles are named `{buildBaseName}{fileBuildNumber}Dev.aab`, so they never overwrite the release bundle of the same build number.
+- Uploaded dev builds get a `DEV` suffix in the Play release name (`Release 106 TEST 2 DEV`) so testers can tell them apart on the track.
+- Every dev build attempt increments `playVersionCode` exactly like a release build, so `Upload Development Only` never re-uploads a code Play has already seen.
+- Upload dev builds to testing tracks only; the Production item stays release-only on purpose.
+- A development build leaves Unity's **Development Build** checkbox checked (the release menu items check it back off) — it is shared Editor state, not per-menu-item state.
 
 ### Production Builds
 
