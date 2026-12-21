@@ -1,6 +1,6 @@
 {
   "name": "com.makasdev.autobuilder",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "displayName": "Unity AutoBuilder",
   "description": "One-click build, version increment, and automatic deployment tool to Google Play internal testing tracks.",
   "unity": "6000.0",

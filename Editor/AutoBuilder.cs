@@ -11,77 +11,101 @@ public class AutoBuilder
     [MenuItem("Build Tools/Build & Upload to Play Store")]
     public static void BuildAndUpload()
     {
-        AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
-
-        if (!EnsurePasswords(settings)) return;
-
-        PrepareBuild(settings);
-
-        string releaseTitle = BuildTestReleaseTitle(settings);
-        Debug.Log($"[AutoBuilder] Building '{releaseTitle}' | File Name: {settings.buildBaseName}{settings.fileBuildNumber}.aab | Version Code: {settings.playVersionCode}");
-
-        string outputPath = BuildAAB(settings);
-        if (outputPath != null)
+        if (!AgentBusBuildGate.TryEnter("Build & Upload to Play Store")) return;
+        try
         {
-            Debug.Log($"[AutoBuilder] AAB Build succeeded! Saved to: {outputPath}");
-            RunPythonUploadScript(settings, outputPath, releaseTitle, settings.track);
+            AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
+
+            if (!EnsurePasswords(settings)) return;
+
+            PrepareBuild(settings);
+
+            string releaseTitle = BuildTestReleaseTitle(settings);
+            Debug.Log($"[AutoBuilder] Building '{releaseTitle}' | File Name: {settings.buildBaseName}{settings.fileBuildNumber}.aab | Version Code: {settings.playVersionCode}");
+
+            string outputPath = BuildAAB(settings);
+            if (outputPath != null)
+            {
+                Debug.Log($"[AutoBuilder] AAB Build succeeded! Saved to: {outputPath}");
+                RunPythonUploadScript(settings, outputPath, releaseTitle, settings.track);
+            }
+        }
+        finally
+        {
+            AgentBusBuildGate.Exit();
         }
     }
 
     [MenuItem("Build Tools/Build & Upload to Production")]
     public static void BuildAndUploadProduction()
     {
-        AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
-
-        if (!EnsurePasswords(settings)) return;
-
-        string notes = ProductionReleaseNotesPrompt.ShowDialog(settings.productionReleaseNotes);
-        if (notes == null) // User cancelled
+        if (!AgentBusBuildGate.TryEnter("Build & Upload to Production")) return;
+        try
         {
-            Debug.Log("[AutoBuilder] Production build cancelled by user.");
-            return;
+            AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
+
+            if (!EnsurePasswords(settings)) return;
+
+            string notes = ProductionReleaseNotesPrompt.ShowDialog(settings.productionReleaseNotes);
+            if (notes == null) // User cancelled
+            {
+                Debug.Log("[AutoBuilder] Production build cancelled by user.");
+                return;
+            }
+
+            settings.productionReleaseNotes = notes;
+            EditorUtility.SetDirty(settings);
+            AssetDatabase.SaveAssets();
+
+            PrepareBuild(settings);
+
+            string releaseTitle = $"Release {settings.fileBuildNumber}";
+            Debug.Log($"[AutoBuilder] Building PRODUCTION '{releaseTitle}' | File Name: {settings.buildBaseName}{settings.fileBuildNumber}.aab | Version Code: {settings.playVersionCode}");
+
+            string outputPath = BuildAAB(settings);
+            if (outputPath == null) return;
+
+            Debug.Log($"[AutoBuilder] PRODUCTION AAB Build succeeded! Saved to: {outputPath}");
+            RunPythonUploadScript(settings, outputPath, releaseTitle, "production", "draft", notes);
+
+            EditorUtility.DisplayDialog(
+                "Production Build Uploaded",
+                $"Build '{releaseTitle}' has been uploaded to the Production track as a DRAFT release.\n\n" +
+                "IMPORTANT: You must now go to Google Play Console → Testing & releases → Production → " +
+                "Edit release → Review and rollout to publish this build to users.",
+                "OK"
+            );
         }
-
-        settings.productionReleaseNotes = notes;
-        EditorUtility.SetDirty(settings);
-        AssetDatabase.SaveAssets();
-
-        PrepareBuild(settings);
-
-        string releaseTitle = $"Release {settings.fileBuildNumber}";
-        Debug.Log($"[AutoBuilder] Building PRODUCTION '{releaseTitle}' | File Name: {settings.buildBaseName}{settings.fileBuildNumber}.aab | Version Code: {settings.playVersionCode}");
-
-        string outputPath = BuildAAB(settings);
-        if (outputPath == null) return;
-
-        Debug.Log($"[AutoBuilder] PRODUCTION AAB Build succeeded! Saved to: {outputPath}");
-        RunPythonUploadScript(settings, outputPath, releaseTitle, "production", "draft", notes);
-
-        EditorUtility.DisplayDialog(
-            "Production Build Uploaded",
-            $"Build '{releaseTitle}' has been uploaded to the Production track as a DRAFT release.\n\n" +
-            "IMPORTANT: You must now go to Google Play Console → Testing & releases → Production → " +
-            "Edit release → Review and rollout to publish this build to users.",
-            "OK"
-        );
+        finally
+        {
+            AgentBusBuildGate.Exit();
+        }
     }
 
     [MenuItem("Build Tools/Build Only")]
     public static void BuildOnly()
     {
-        AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
-
-        if (!EnsurePasswords(settings)) return;
-
-        PrepareBuild(settings);
-
-        string releaseTitle = BuildTestReleaseTitle(settings);
-        Debug.Log($"[AutoBuilder] Building '{releaseTitle}' | File Name: {settings.buildBaseName}{settings.fileBuildNumber}.aab | Version Code: {settings.playVersionCode}");
-
-        string outputPath = BuildAAB(settings);
-        if (outputPath != null)
+        if (!AgentBusBuildGate.TryEnter("Build Only")) return;
+        try
         {
-            Debug.Log($"[AutoBuilder] Build succeeded! Saved to: {outputPath}");
+            AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
+
+            if (!EnsurePasswords(settings)) return;
+
+            PrepareBuild(settings);
+
+            string releaseTitle = BuildTestReleaseTitle(settings);
+            Debug.Log($"[AutoBuilder] Building '{releaseTitle}' | File Name: {settings.buildBaseName}{settings.fileBuildNumber}.aab | Version Code: {settings.playVersionCode}");
+
+            string outputPath = BuildAAB(settings);
+            if (outputPath != null)
+            {
+                Debug.Log($"[AutoBuilder] Build succeeded! Saved to: {outputPath}");
+            }
+        }
+        finally
+        {
+            AgentBusBuildGate.Exit();
         }
     }
 
@@ -133,36 +157,52 @@ public class AutoBuilder
     [MenuItem("Build Tools/Build & Run Development")]
     public static void BuildAndRunDevelopment()
     {
-        AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
+        if (!AgentBusBuildGate.TryEnter("Build & Run Development")) return;
+        try
+        {
+            AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
 
-        if (!EnsurePasswords(settings)) return;
+            if (!EnsurePasswords(settings)) return;
 
-        PrepareBuild(settings);
+            PrepareBuild(settings);
 
-        Debug.Log($"[AutoBuilder] Building DEVELOPMENT APK | File Name: {settings.buildBaseName}{settings.fileBuildNumber}Dev.apk | Version Code: {settings.playVersionCode}");
+            Debug.Log($"[AutoBuilder] Building DEVELOPMENT APK | File Name: {settings.buildBaseName}{settings.fileBuildNumber}Dev.apk | Version Code: {settings.playVersionCode}");
 
-        string outputPath = BuildAPK(settings);
-        if (outputPath == null) return;
+            string outputPath = BuildAPK(settings);
+            if (outputPath == null) return;
 
-        Debug.Log($"[AutoBuilder] Development APK Build succeeded! Saved to: {outputPath}");
-        InstallAndRunApk(settings, outputPath);
+            Debug.Log($"[AutoBuilder] Development APK Build succeeded! Saved to: {outputPath}");
+            InstallAndRunApk(settings, outputPath);
+        }
+        finally
+        {
+            AgentBusBuildGate.Exit();
+        }
     }
 
     [MenuItem("Build Tools/Build Development Only")]
     public static void BuildDevelopmentOnly()
     {
-        AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
-
-        if (!EnsurePasswords(settings)) return;
-
-        PrepareBuild(settings);
-
-        Debug.Log($"[AutoBuilder] Building DEVELOPMENT APK | File Name: {settings.buildBaseName}{settings.fileBuildNumber}Dev.apk | Version Code: {settings.playVersionCode}");
-
-        string outputPath = BuildAPK(settings);
-        if (outputPath != null)
+        if (!AgentBusBuildGate.TryEnter("Build Development Only")) return;
+        try
         {
-            Debug.Log($"[AutoBuilder] Development Build succeeded! Saved to: {outputPath} — not installed (use Build & Run Development to install)");
+            AutoBuilderSettings settings = AutoBuilderWindow.GetOrCreateSettings();
+
+            if (!EnsurePasswords(settings)) return;
+
+            PrepareBuild(settings);
+
+            Debug.Log($"[AutoBuilder] Building DEVELOPMENT APK | File Name: {settings.buildBaseName}{settings.fileBuildNumber}Dev.apk | Version Code: {settings.playVersionCode}");
+
+            string outputPath = BuildAPK(settings);
+            if (outputPath != null)
+            {
+                Debug.Log($"[AutoBuilder] Development Build succeeded! Saved to: {outputPath} — not installed (use Build & Run Development to install)");
+            }
+        }
+        finally
+        {
+            AgentBusBuildGate.Exit();
         }
     }
 

@@ -23,6 +23,7 @@
 * **Per-Machine Path Overrides:** Keep one shared settings asset and point Windows and Linux/macOS machines at their own keystore, service-account JSON, and output folder paths.
 * **Automatic Python Environment:** Creates a project-local `.autobuilder_venv` and installs the uploader dependencies on the first upload.
 * **UPM Ready:** Clean package architecture designed for direct installation via Unity Package Manager.
+* **Optional Agent Bus Gating:** When a project also has [com.makasdev.agent-bus](https://github.com/makasDev/Unity-AgentBus) installed, the build menu items honour its `build` lease so two sessions cannot build at once; without that package everything behaves exactly as before.
 
 ---
 
@@ -140,6 +141,35 @@ There is **no Play upload** for development builds: Google Play rejects debuggab
 6. **Important:** A reminder dialog will appear. You **must** go to Google Play Console $\rightarrow$ **Testing & releases** $\rightarrow$ **Production** $\rightarrow$ **Edit release** $\rightarrow$ **Review and rollout** to publish the build to users.
 
 > **Note:** The service account must have **Release to production** and **Manage production releases** permissions in Google Play Console for this to work.
+
+---
+
+## Agent Bus (optional)
+
+When several people or agent sessions share one Unity project, two menu builds
+can race: they write `Library/` at the same time, overwrite each other's
+`.aab`, and burn version codes twice. The [agent bus](https://github.com/makasDev/Unity-AgentBus)
+package is a file-backed lease queue for exactly that kind of contention.
+
+If your project has it installed (`com.makasdev.agent-bus` in
+`Packages/manifest.json`), AutoBuilder's five build menu items
+(`Build & Upload to Play Store`, `Build & Upload to Production`, `Build Only`,
+`Build & Run Development`, `Build Development Only`) automatically:
+
+- refuse to start while another live session holds the `build` lease (the
+  console names the holder and how long is left),
+- take the lease themselves when it is free, and release it when the build
+  and upload finish (90-minute TTL as the safety net).
+
+The bus is discovered **by reflection**, so AutoBuilder never gains a hard
+dependency on it: without the package, the menu items build ungated exactly as
+before. `Upload Only` and `Build Settings & Setup` are not build paths and are
+never gated. A human "pause agents" freeze is deliberately not enforced here —
+the owner's own menu builds must keep working.
+
+Lease identity for menu builds is `USERNAME@COMPUTERNAME` (lowercased), the
+same format the agent-bus CLI uses; set `AUTOBUILDER_LEASE_OWNER` to override
+it for scripted invocations.
 
 ---
 
